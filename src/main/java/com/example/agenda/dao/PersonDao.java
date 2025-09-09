@@ -2,24 +2,25 @@ package com.example.agenda.dao;
 
 import com.example.agenda.Db;
 import com.example.agenda.model.Person;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
+import com.example.agenda.model.Address;
 
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Clase para acceder a los datos de Personas y Teléfonos
- * Proyecto universitario - Agenda CRUD JavaFX
+ * Data Access Object para personas
+ * Implementa conceptos de POO: Abstracción, Encapsulamiento
+ * Patrón: DAO (Data Access Object)
  */
 public class PersonDao {
 
     /**
      * Obtener todas las personas (con filtro opcional por nombre)
      */
-    public ObservableList<Person> findAll(String nameLike) throws SQLException {
-        String sql = "SELECT p.id, p.nombre, p.direccion FROM Personas p ";
+    public List<Person> findAll(String nameLike) throws SQLException {
+        String sql = "SELECT p.id, p.nombre, p.email FROM Personas p ";
         
         // Agregar filtro si se especifica un nombre
         if (nameLike != null && !nameLike.isBlank()) {
@@ -38,15 +39,16 @@ public class PersonDao {
             
             // Ejecutar consulta y procesar resultados
             try (ResultSet rs = ps.executeQuery()) {
-                ObservableList<Person> list = FXCollections.observableArrayList();
+                List<Person> list = new ArrayList<>();
                 while (rs.next()) {
                     Person p = new Person(
                         rs.getInt("id"), 
                         rs.getString("nombre"), 
-                        rs.getString("direccion")
+                        rs.getString("email")
                     );
-                    // Cargar teléfonos de la persona
-                    p.getTelefonos().setAll(loadPhones(con, p.getId()));
+                    // Cargar teléfonos y direcciones de la persona
+                    p.getTelefonos().addAll(loadPhones(con, p.getId()));
+                    p.getDirecciones().addAll(loadAddresses(con, p.getId()));
                     list.add(p);
                 }
                 return list;
@@ -72,40 +74,67 @@ public class PersonDao {
     }
 
     /**
-     * Insertar una nueva persona con sus teléfonos
+     * Cargar direcciones de una persona específica
+     */
+    private List<Address> loadAddresses(Connection con, int personId) throws SQLException {
+        String sql = """
+            SELECT d.id, d.calle, d.ciudad, d.estado, d.codigoPostal, d.pais
+            FROM Direcciones d
+            INNER JOIN PersonaDirecciones pd ON d.id = pd.direccionId
+            WHERE pd.personaId = ?
+            ORDER BY d.id
+        """;
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, personId);
+            List<Address> addresses = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    addresses.add(new Address(
+                        rs.getInt("id"),
+                        rs.getString("calle"),
+                        rs.getString("ciudad"),
+                        rs.getString("estado"),
+                        rs.getString("codigoPostal"),
+                        rs.getString("pais")
+                    ));
+                }
+            }
+            return addresses;
+        }
+    }
+
+    /**
+     * Insertar una nueva persona
      */
     public Person insert(Person p) throws SQLException {
-        String sqlPerson = "INSERT INTO Personas (nombre, direccion) VALUES (?, ?)";
-        String sqlPhone = "INSERT INTO Telefonos (personaId, telefono) VALUES (?, ?)";
+        String sqlPerson = "INSERT INTO Personas (nombre, email) VALUES (?, ?)";
         
-        try (Connection con = Db.getConnection()) {
-            con.setAutoCommit(false);
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sqlPerson, Statement.RETURN_GENERATED_KEYS)) {
             
-            // Insertar persona
-            try (PreparedStatement ps = con.prepareStatement(sqlPerson, Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, p.getNombre());
-                ps.setString(2, p.getDireccion());
-                ps.executeUpdate();
-                
-                // Obtener el ID generado
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    if (keys.next()) {
-                        p.setId(keys.getInt(1));
-                    }
+            ps.setString(1, p.getNombre());
+            ps.setString(2, p.getEmail());
+            ps.executeUpdate();
+            
+            // Obtener el ID generado
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    p.setId(keys.getInt(1));
                 }
             }
             
-            // Insertar teléfonos
-            try (PreparedStatement psPhone = con.prepareStatement(sqlPhone)) {
-                for (String telefono : p.getTelefonos()) {
-                    psPhone.setInt(1, p.getId());
-                    psPhone.setString(2, telefono);
-                    psPhone.addBatch();
-                }
-                psPhone.executeBatch();
-            }
-            
-            con.commit();
+            return p;
+        }
+    }
+
+    /**
+     * Guardar persona (insertar si es nueva, actualizar si existe)
+     */
+    public Person save(Person p) throws SQLException {
+        if (p.getId() == 0) {
+            return insert(p);
+        } else {
+            update(p);
             return p;
         }
     }
@@ -113,39 +142,18 @@ public class PersonDao {
     /**
      * Actualizar una persona existente
      */
-    public void update(Person p) throws SQLException {
-        String sqlPerson = "UPDATE Personas SET nombre=?, direccion=? WHERE id=?";
-        String sqlDeletePhones = "DELETE FROM Telefonos WHERE personaId=?";
-        String sqlInsertPhone = "INSERT INTO Telefonos (personaId, telefono) VALUES (?, ?)";
+    public Person update(Person p) throws SQLException {
+        String sqlPerson = "UPDATE Personas SET nombre=?, email=? WHERE id=?";
         
-        try (Connection con = Db.getConnection()) {
-            con.setAutoCommit(false);
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sqlPerson)) {
             
-            // Actualizar datos de la persona
-            try (PreparedStatement ps = con.prepareStatement(sqlPerson)) {
-                ps.setString(1, p.getNombre());
-                ps.setString(2, p.getDireccion());
-                ps.setInt(3, p.getId());
-                ps.executeUpdate();
-            }
+            ps.setString(1, p.getNombre());
+            ps.setString(2, p.getEmail());
+            ps.setInt(3, p.getId());
+            ps.executeUpdate();
             
-            // Eliminar teléfonos existentes
-            try (PreparedStatement ps = con.prepareStatement(sqlDeletePhones)) {
-                ps.setInt(1, p.getId());
-                ps.executeUpdate();
-            }
-            
-            // Insertar nuevos teléfonos
-            try (PreparedStatement ps = con.prepareStatement(sqlInsertPhone)) {
-                for (String telefono : p.getTelefonos()) {
-                    ps.setInt(1, p.getId());
-                    ps.setString(2, telefono);
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
-            
-            con.commit();
+            return p;
         }
     }
 
@@ -161,31 +169,74 @@ public class PersonDao {
         }
     }
 
-    // Métodos adicionales para el controlador
-
-    /**
-     * Guardar persona (insertar si es nueva, actualizar si existe)
-     */
-    public void save(Person p) throws SQLException {
-        if (p.getId() == 0) {
-            insert(p);
-        } else {
-            update(p);
-        }
-    }
-    
     /**
      * Obtener todas las personas sin filtro
      */
     public List<Person> findAll() throws SQLException {
-        return new ArrayList<>(findAll(null));
+        return findAll(null);
     }
     
     /**
      * Buscar personas por nombre
      */
     public List<Person> findByName(String name) throws SQLException {
-        return new ArrayList<>(findAll(name));
+        return findAll(name);
+    }
+
+    /**
+     * Buscar persona por email
+     */
+    public Optional<Person> findByEmail(String email) throws SQLException {
+        String sql = "SELECT * FROM Personas WHERE email = ?";
+        
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            
+            ps.setString(1, email);
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Person p = new Person(
+                        rs.getInt("id"),
+                        rs.getString("nombre"),
+                        rs.getString("email")
+                    );
+                    p.getTelefonos().addAll(loadPhones(con, p.getId()));
+                    p.getDirecciones().addAll(loadAddresses(con, p.getId()));
+                    return Optional.of(p);
+                }
+            }
+        }
+        
+        return Optional.empty();
+    }
+
+    /**
+     * Obtener persona por ID
+     */
+    public Optional<Person> findById(int id) throws SQLException {
+        String sql = "SELECT * FROM Personas WHERE id = ?";
+        
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            
+            ps.setInt(1, id);
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Person p = new Person(
+                        rs.getInt("id"),
+                        rs.getString("nombre"),
+                        rs.getString("email")
+                    );
+                    p.getTelefonos().addAll(loadPhones(con, p.getId()));
+                    p.getDirecciones().addAll(loadAddresses(con, p.getId()));
+                    return Optional.of(p);
+                }
+            }
+        }
+        
+        return Optional.empty();
     }
     
     /**
@@ -219,6 +270,44 @@ public class PersonDao {
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, personId);
             ps.setString(2, telefono);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Vincular una persona con una dirección
+     */
+    public void linkPersonToAddress(int personId, int addressId) throws SQLException {
+        String sql = "INSERT INTO PersonaDirecciones (personaId, direccionId) VALUES (?, ?)";
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, personId);
+            ps.setInt(2, addressId);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Desvincular una persona de una dirección
+     */
+    public void unlinkPersonFromAddress(int personId, int addressId) throws SQLException {
+        String sql = "DELETE FROM PersonaDirecciones WHERE personaId = ? AND direccionId = ?";
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, personId);
+            ps.setInt(2, addressId);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Desvincular todas las direcciones de una persona
+     */
+    public void unlinkAllAddressesFromPerson(int personId) throws SQLException {
+        String sql = "DELETE FROM PersonaDirecciones WHERE personaId = ?";
+        try (Connection con = Db.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, personId);
             ps.executeUpdate();
         }
     }

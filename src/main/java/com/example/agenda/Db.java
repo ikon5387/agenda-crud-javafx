@@ -12,8 +12,6 @@ import java.util.Properties;
  */
 public class Db {
     private static final Properties props = new Properties();
-    private static boolean testMode = false;
-
     // Cargar configuración al iniciar
     static {
         try (InputStream in = Db.class.getResourceAsStream("db.properties")) {
@@ -28,21 +26,13 @@ public class Db {
     }
 
     /**
-     * Activar modo de pruebas (usa H2 en lugar de MariaDB)
-     */
-    public static void setTestMode(boolean enabled) {
-        testMode = enabled;
-    }
-
-    /**
-     * Obtener conexión a la base de datos
+     * Obtener conexión a la base de datos MariaDB
      */
     public static Connection getConnection() throws SQLException {
-        String prefix = testMode ? "test." : "";
-        String url = props.getProperty(prefix + "db.url");
-        String user = props.getProperty(prefix + "db.user");
-        String password = props.getProperty(prefix + "db.password");
-        String driver = props.getProperty(prefix + "db.driver");
+        String url = props.getProperty("db.url");
+        String user = props.getProperty("db.user");
+        String password = props.getProperty("db.password");
+        String driver = props.getProperty("db.driver");
 
         // Cargar el driver JDBC
         try {

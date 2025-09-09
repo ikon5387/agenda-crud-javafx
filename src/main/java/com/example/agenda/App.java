@@ -9,8 +9,8 @@ public class App extends Application {
     @Override
     public void start(Stage stage) throws Exception {
         FXMLLoader fxml = new FXMLLoader(App.class.getResource("main-view.fxml"));
-        Scene scene = new Scene(fxml.load(), 900, 600);
-        stage.setTitle("Agenda CRUD • Personas + Teléfonos");
+        Scene scene = new Scene(fxml.load(), 1000, 700);
+        stage.setTitle("Agenda CRUD");
         stage.setScene(scene);
         stage.show();
     }
